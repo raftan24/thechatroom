@@ -1,0 +1,9 @@
+{
+  "name": "private-chat",
+  "version": "1.0.0",
+  "description": "Two-person online chat room with photos, files, and video calls",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}

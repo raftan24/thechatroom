@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Private Chat (2 Users)</title>
+  <style>
+    :root {
+      --bg: #eef1f6; --panel: #ffffff; --ink: #1b2233; --muted: #5b6577; --line: #d5dbe6;
+      --mine: #2b4fd8; --mine-ink: #ffffff; --theirs: #e6e9f0;
+      --ok: #1f8a4c; --bad: #d92d20;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); display: flex; justify-content: center; }
+    .app { position: relative; width: 100%; max-width: 520px; height: 100%; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); border-right: 1px solid var(--line); overflow: hidden; }
+
+    header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+    .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--theirs); display: grid; place-items: center; font-weight: 700; color: var(--muted); flex: none; }
+    header h1 { margin: 0; font-size: 1.05rem; line-height: 1.2; }
+    .status { font-size: .8rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; }
+    .online .dot { background: var(--ok); }
+    .head-actions { margin-left: auto; display: flex; gap: 4px; }
+    .icon-btn { width: 44px; height: 44px; padding: 0; border-radius: 50%; background: transparent; color: var(--mine); display: grid; place-items: center; }
+    .icon-btn:hover:not(:disabled) { background: var(--bg); }
+    .icon-btn:disabled { background: transparent; color: #aab2c2; }
+    .icon-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    #chat { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 4px; }
+    .empty { margin: auto; color: var(--muted); text-align: center; font-size: .95rem; }
+    .msg { max-width: 78%; padding: 9px 14px; border-radius: 18px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .msg.them { align-self: flex-start; background: var(--theirs); border-bottom-left-radius: 5px; }
+    .msg.you { align-self: flex-end; background: var(--mine); color: var(--mine-ink); border-bottom-right-radius: 5px; }
+    .time { font-size: .72rem; color: var(--muted); margin: 0 6px 8px; }
+    .time.you { align-self: flex-end; }
+    .time.them { align-self: flex-start; }
+    .msg.photo-msg { padding: 0; background: none; border-radius: 18px; }
+    .photo { display: block; max-width: 100%; max-height: 320px; border-radius: 18px; cursor: zoom-in; background: var(--theirs); }
+    .file-card { display: flex; align-items: center; gap: 12px; min-width: 200px; }
+    .file-icon { width: 36px; height: 44px; flex: none; border: 2px solid currentColor; border-radius: 6px; display: grid; place-items: center; font-size: .6rem; font-weight: 700; }
+    .file-meta { min-width: 0; display: flex; flex-direction: column; }
+    .file-name { font-weight: 600; overflow-wrap: anywhere; }
+    .file-size { font-size: .78rem; opacity: .85; }
+    .file-card a { color: inherit; font-weight: 600; font-size: .85rem; }
+    .viewer { position: absolute; inset: 0; z-index: 20; background: rgba(10,14,24,.92); display: flex; align-items: center; justify-content: center; padding: 16px; cursor: zoom-out; }
+    .viewer[hidden] { display: none; }
+    .viewer img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+    .note { align-self: center; font-size: .8rem; color: var(--muted); margin: 10px 0; text-align: center; }
+
+    form { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+    #msg { flex: 1; min-width: 0; height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; background: var(--bg); font: inherit; color: var(--ink); }
+    button { height: 44px; padding: 0 20px; border: 0; border-radius: 22px; background: var(--mine); color: var(--mine-ink); font: inherit; font-weight: 600; cursor: pointer; }
+    button:disabled { background: var(--line); color: var(--muted); cursor: not-allowed; }
+    #msg:focus-visible, button:focus-visible { outline: 3px solid #8aa2f5; outline-offset: 2px; }
+
+    /* Call screen */
+    .call { position: absolute; inset: 0; z-index: 10; display: none; flex-direction: column; background: #0f1420; color: #fff; }
+    .call.show { display: flex; }
+    #remoteVideo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #0f1420; }
+    #localVideo { position: absolute; right: 16px; top: 16px; width: 110px; height: 150px; object-fit: cover; border-radius: 14px; border: 2px solid rgba(255,255,255,.7); background: #1b2233; transform: scaleX(-1); z-index: 2; }
+    .call-info { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px; }
+    .call-info .avatar { width: 96px; height: 96px; font-size: 2rem; background: #2a3350; color: #c9d1e6; }
+    .call-info h2 { margin: 0; font-size: 1.3rem; }
+    .call-info p { margin: 0; color: #c9d1e6; }
+    .call.video-on .call-info { background: transparent; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+    .call.video-on.live .call-info { display: none; }
+    .call-controls { position: relative; z-index: 3; display: flex; justify-content: center; gap: 20px; padding: 24px 16px 32px; }
+    .round { width: 60px; height: 60px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.18); color: #fff; }
+    .round:hover:not(:disabled) { background: rgba(255,255,255,.3); }
+    .round.off { background: #fff; color: #0f1420; }
+    .round.end, .round.decline { background: var(--bad); }
+    .round.accept { background: var(--ok); }
+    .round.pill { width: auto; min-width: 140px; padding: 0 24px; border-radius: 30px; gap: 10px; grid-auto-flow: column; align-items: center; font-size: 1rem; font-weight: 700; }
+    .round.pill svg { width: 24px; height: 24px; }
+    .round svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .call [hidden] { display: none !important; }
+    @media (prefers-reduced-motion: no-preference) { .call.show { animation: fade .15s ease-out; } @keyframes fade { from { opacity: 0; } } }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="avatar" aria-hidden="true">?</div>
+      <div>
+        <h1>Private Chat</h1>
+        <div id="status" class="status"><span class="dot"></span><span id="statusText">Connecting…</span></div>
+      </div>
+      <div class="head-actions">
+        <button id="inviteBtn" class="icon-btn" type="button" aria-label="Copy invite link">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg>
+        </button>
+        <button id="voiceBtn" class="icon-btn" type="button" aria-label="Start voice call" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg>
+        </button>
+        <button id="videoBtn" class="icon-btn" type="button" aria-label="Start video call" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 10l7-3v10l-7-3"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="chat" role="log" aria-live="polite">
+      <p class="empty" id="empty">No messages yet. Say hello.</p>
+    </div>
+
+    <form id="form" autocomplete="off">
+      <button id="fileBtn" class="icon-btn" type="button" aria-label="Attach a file" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/></svg>
+      </button>
+      <button id="photoBtn" class="icon-btn" type="button" aria-label="Send a photo" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
+      </button>
+      <input id="fileInput" type="file" multiple hidden />
+      <input id="photoInput" type="file" accept="image/*" multiple hidden />
+      <input id="msg" type="text" placeholder="Type a message" aria-label="Message" />
+      <button id="send" type="submit" disabled>Send</button>
+    </form>
+
+    <div id="viewer" class="viewer" hidden><img id="viewerImg" alt=""></div>
+
+    <!-- Call screen -->
+    <section id="call" class="call" aria-label="Call">
+      <video id="remoteVideo" autoplay playsinline></video>
+      <video id="localVideo" autoplay playsinline muted></video>
+      <div class="call-info">
+        <div class="avatar" aria-hidden="true">?</div>
+        <h2 id="callTitle">Call</h2>
+        <p id="callState" role="status"></p>
+      </div>
+      <div class="call-controls">
+        <button id="muteBtn" class="round" type="button" aria-label="Mute microphone" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>
+        </button>
+        <button id="camBtn" class="round" type="button" aria-label="Turn camera off" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 10l7-3v10l-7-3"/></svg>
+        </button>
+        <button id="declineBtn" class="round pill decline" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15c5-4 13-4 18 0l-2 3-4-1.5v-3a12 12 0 00-6 0v3L5 18z"/></svg>
+          Decline
+        </button>
+        <button id="acceptBtn" class="round pill accept" type="button" hidden>
+          <svg id="acceptVoiceIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg>
+          <svg id="acceptVideoIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 10l7-3v10l-7-3"/></svg>
+          Accept
+        </button>
+        <button id="endBtn" class="round end" type="button" aria-label="End call" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15c5-4 13-4 18 0l-2 3-4-1.5v-3a12 12 0 00-6 0v3L5 18z"/></svg>
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // Each chat has its own room code in the link (?room=...). Share the link to invite someone.
+    function getRoom() {
+      const params = new URLSearchParams(location.search);
+      let room = params.get("room");
+      if (!room) {
+        const bytes = crypto.getRandomValues(new Uint8Array(6));
+        room = [...bytes].map((b) => (b % 36).toString(36)).join("");
+        params.set("room", room);
+        history.replaceState(null, "", "?" + params.toString());
+      }
+      return room;
+    }
+    const ROOM = getRoom();
+    const HOST = location.protocol === "file:" ? "ws://localhost:3000"
+               : (location.protocol === "https:" ? "wss://" : "ws://") + location.host;
+    const WS_URL = HOST + "/?room=" + encodeURIComponent(ROOM);
+    const RTC_CONFIG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+
+    const $ = (id) => document.getElementById(id);
+    const chat = $("chat"), msgInput = $("msg"), sendBtn = $("send");
+    const statusEl = $("status"), statusText = $("statusText");
+
+    let ws;
+    let chatFull = false;
+    let paired = false;          // true when both users are in the chat
+
+    // ---------- Chat ----------
+    // server.js sends these as plain text, so match them here and show them as notes
+    const SYSTEM = {
+      "👋 Welcome! Waiting for another user...": "Waiting for another user to join",
+      "✅ You are now connected to another user.": "Connected to another user",
+      "⚠️ The other user disconnected.": "The other user left. Waiting for someone to join",
+      "❌ Chat is full (only 2 users allowed).": "Chat is full"
+    };
+
+    function connect() {
+      setStatus(false, "Connecting…");
+      ws = new WebSocket(WS_URL);
+
+      ws.onopen = () => setStatus(true, "Connected");
+      ws.onclose = () => {
+        paired = false;
+        if (callState !== "idle") { addNote("Call ended"); endCall(false); }
+        updateCallButtons();
+        if (chatFull) return;
+        setStatus(false, "Disconnected. Reconnecting…");
+        setTimeout(connect, 2000);
+      };
+
+      ws.onmessage = async (event) => {
+        const text = typeof event.data === "string" ? event.data : await event.data.text();
+
+        // Call signals travel as JSON through the same socket
+        if (text.startsWith('{"rtc":true')) {
+          try { return handleSignal(JSON.parse(text)); } catch (e) { return; }
+        }
+
+        // Files and photos travel as JSON text too
+        if (text.startsWith('{"kind":"file"')) {
+          try {
+            const f = JSON.parse(text);
+            if (validFile(f)) addFile("them", f);
+          } catch (e) {}
+          return;
+        }
+
+        const label = SYSTEM[text];
+        if (!label) return addMessage("them", text);
+
+        if (text.startsWith("❌")) {
+          chatFull = true;
+          setStatus(false, label);
+        } else {
+          setStatus(true, label);
+        }
+        paired = text.startsWith("✅");
+        if (!paired && callState !== "idle") { addNote("Call ended"); endCall(false); }
+        updateCallButtons();
+        addNote(label);
+      };
+    }
+
+    function setStatus(online, label) {
+      statusEl.classList.toggle("online", online);
+      statusText.textContent = label;
+      sendBtn.disabled = !online;
+      $("fileBtn").disabled = !online;
+      $("photoBtn").disabled = !online;
+    }
+
+    // ---------- Files and photos ----------
+    const MAX_FILE_MB = 8;   // base64 adds about a third, and the server relays it as text
+
+    function validFile(f) {
+      return f && typeof f.name === "string" && typeof f.type === "string" &&
+             typeof f.data === "string" && f.data.startsWith("data:");
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + " KB";
+      return (bytes / 1024 / 1024).toFixed(1) + " MB";
+    }
+
+    function readAsDataURL(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(file);
+      });
+    }
+
+    async function sendFiles(fileList) {
+      for (const file of fileList) {
+        if (file.size > MAX_FILE_MB * 1024 * 1024) {
+          addNote(file.name + " is too big. The limit is " + MAX_FILE_MB + " MB.");
+          continue;
+        }
+        if (!ws || ws.readyState !== WebSocket.OPEN) { addNote("Not connected. Couldn't send " + file.name + "."); break; }
+        try {
+          const data = await readAsDataURL(file);
+          const f = { kind: "file", name: file.name, type: file.type || "application/octet-stream", size: file.size, data };
+          ws.send(JSON.stringify(f));
+          addFile("you", f);
+        } catch (e) {
+          addNote("Couldn't read " + file.name + ".");
+        }
+      }
+    }
+
+    function addFile(who, f) {
+      clearEmpty();
+      const bubble = document.createElement("div");
+
+      if (f.type.startsWith("image/")) {
+        bubble.className = "msg photo-msg " + who;
+        const img = document.createElement("img");
+        img.className = "photo";
+        img.src = f.data;
+        img.alt = f.name;
+        img.tabIndex = 0;
+        img.setAttribute("role", "button");
+        const open = () => { $("viewerImg").src = f.data; $("viewerImg").alt = f.name; $("viewer").hidden = false; };
+        img.addEventListener("click", open);
+        img.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+        bubble.append(img);
+      } else {
+        bubble.className = "msg " + who;
+        const card = document.createElement("div");
+        card.className = "file-card";
+
+        const icon = document.createElement("div");
+        icon.className = "file-icon";
+        icon.setAttribute("aria-hidden", "true");
+        icon.textContent = (f.name.split(".").pop() || "file").slice(0, 4).toUpperCase();
+
+        const meta = document.createElement("div");
+        meta.className = "file-meta";
+        const name = document.createElement("span");
+        name.className = "file-name";
+        name.textContent = f.name;
+        const size = document.createElement("span");
+        size.className = "file-size";
+        size.textContent = formatSize(f.size || 0);
+        const link = document.createElement("a");
+        link.href = f.data;
+        link.download = f.name;
+        link.textContent = "Download";
+        meta.append(name, size, link);
+
+        card.append(icon, meta);
+        bubble.append(card);
+      }
+
+      const time = document.createElement("div");
+      time.className = "time " + who;
+      time.textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      chat.append(bubble, time);
+      chat.scrollTop = chat.scrollHeight;
+      if (f.type.startsWith("image/")) bubble.querySelector("img").addEventListener("load", () => { chat.scrollTop = chat.scrollHeight; });
+    }
+
+    $("fileBtn").addEventListener("click", () => $("fileInput").click());
+    $("photoBtn").addEventListener("click", () => $("photoInput").click());
+    for (const id of ["fileInput", "photoInput"]) {
+      $(id).addEventListener("change", (e) => { sendFiles([...e.target.files]); e.target.value = ""; });
+    }
+    $("viewer").addEventListener("click", () => { $("viewer").hidden = true; });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("viewer").hidden = true; });
+
+    function sendMessage() {
+      const text = msgInput.value.trim();
+      if (text && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(text);
+        addMessage("you", text);
+        msgInput.value = "";
+      }
+    }
+
+    function addMessage(who, message) {
+      clearEmpty();
+      const bubble = document.createElement("div");
+      bubble.className = "msg " + who;
+      bubble.textContent = message;
+      const time = document.createElement("div");
+      time.className = "time " + who;
+      time.textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      chat.append(bubble, time);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function addNote(text) {
+      clearEmpty();
+      const note = document.createElement("div");
+      note.className = "note";
+      note.textContent = text;
+      chat.append(note);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function clearEmpty() {
+      const empty = $("empty");
+      if (empty) empty.remove();
+    }
+
+    $("form").addEventListener("submit", (e) => { e.preventDefault(); sendMessage(); });
+
+    // ---------- Calls (WebRTC, signaled through the chat socket) ----------
+    let callState = "idle";      // idle | calling | incoming | active
+    let isVideo = false;
+    let pc = null, localStream = null, iceQueue = [];
+
+    function signal(obj) {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ rtc: true, ...obj }));
+    }
+
+    function updateCallButtons() {
+      const ok = paired && callState === "idle";
+      $("voiceBtn").disabled = !ok;
+      $("videoBtn").disabled = !ok;
+    }
+
+    async function getMedia(video) {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: true, video });
+      } catch (e) {
+        addNote("Couldn't use your " + (video ? "camera or microphone" : "microphone") + ". Allow access in your browser and try again.");
+        return null;
+      }
+    }
+
+    async function startCall(video) {
+      if (callState !== "idle" || !paired) return;
+      localStream = await getMedia(video);
+      if (!localStream) return;
+      isVideo = video;
+      setCall("calling");
+      signal({ type: "call", video });
+    }
+
+    async function acceptCall() {
+      localStream = await getMedia(isVideo);
+      if (!localStream) { signal({ type: "decline" }); return setCall("idle"); }
+      createPeer();
+      setCall("active");
+      signal({ type: "accept" });
+    }
+
+    function declineCall() {
+      signal({ type: "decline" });
+      setCall("idle");
+    }
+
+    function createPeer() {
+      pc = new RTCPeerConnection(RTC_CONFIG);
+      localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
+      $("localVideo").srcObject = localStream;
+      pc.onicecandidate = (e) => { if (e.candidate) signal({ type: "ice", candidate: e.candidate }); };
+      pc.ontrack = (e) => {
+        $("remoteVideo").srcObject = e.streams[0];
+        $("call").classList.add("live");
+        $("callState").textContent = isVideo ? "" : "Voice call";
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc && pc.connectionState === "failed") { addNote("Call connection failed"); endCall(true); }
+      };
+    }
+
+    async function handleSignal(msg) {
+      switch (msg.type) {
+        case "call":
+          if (callState !== "idle") return signal({ type: "decline" });
+          isVideo = !!msg.video;
+          setCall("incoming");
+          break;
+        case "accept": {   // we are the caller
+          createPeer();
+          setCall("active");
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          signal({ type: "offer", sdp: pc.localDescription });
+          break;
+        }
+        case "offer": {    // we are the callee
+          if (!pc) return;
+          await pc.setRemoteDescription(msg.sdp);
+          await flushIce();
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          signal({ type: "answer", sdp: pc.localDescription });
+          break;
+        }
+        case "answer":
+          if (!pc) return;
+          await pc.setRemoteDescription(msg.sdp);
+          await flushIce();
+          break;
+        case "ice":
+          if (pc && pc.remoteDescription) await pc.addIceCandidate(msg.candidate).catch(() => {});
+          else iceQueue.push(msg.candidate);
+          break;
+        case "decline":
+          addNote("Call declined");
+          endCall(false);
+          break;
+        case "end":
+          if (callState === "incoming") addNote("Missed " + (isVideo ? "video" : "voice") + " call");
+          else addNote("Call ended");
+          endCall(false);
+          break;
+      }
+    }
+
+    async function flushIce() {
+      for (const c of iceQueue) await pc.addIceCandidate(c).catch(() => {});
+      iceQueue = [];
+    }
+
+    function endCall(notify) {
+      if (notify && callState !== "idle") signal({ type: "end" });
+      if (localStream) localStream.getTracks().forEach((t) => t.stop());
+      if (pc) pc.close();
+      pc = null; localStream = null; iceQueue = [];
+      $("localVideo").srcObject = null;
+      $("remoteVideo").srcObject = null;
+      setCall("idle");
+    }
+
+    function setCall(state) {
+      callState = state;
+      const call = $("call");
+      const kind = isVideo ? "video" : "voice";
+      call.classList.toggle("show", state !== "idle");
+      call.classList.toggle("video-on", isVideo);
+      if (state === "idle" || state !== "active") call.classList.remove("live");
+
+      $("callTitle").textContent = "The other user";
+      $("callState").textContent =
+        state === "calling" ? "Calling…" :
+        state === "incoming" ? "Incoming " + kind + " call" :
+        state === "active" ? "Connecting…" : "";
+
+      const inCall = state === "calling" || state === "active";
+      $("muteBtn").hidden = !inCall;
+      $("camBtn").hidden = !inCall || !isVideo;
+      $("endBtn").hidden = !inCall;
+      $("acceptBtn").hidden = state !== "incoming";
+      $("declineBtn").hidden = state !== "incoming";
+      $("localVideo").hidden = !(inCall && isVideo);
+      $("acceptVideoIcon").style.display = isVideo ? "" : "none";
+      $("acceptVoiceIcon").style.display = isVideo ? "none" : "";
+
+      if (state === "calling" || state === "incoming") {
+        // reset toggles for the new call
+        for (const [id, label] of [["muteBtn", "Mute microphone"], ["camBtn", "Turn camera off"]]) {
+          $(id).classList.remove("off");
+          $(id).setAttribute("aria-pressed", "false");
+          $(id).setAttribute("aria-label", label);
+        }
+      }
+      if (state === "calling") $("localVideo").srcObject = localStream;
+      updateCallButtons();
+    }
+
+    function toggleTracks(kind, btn, onLabel, offLabel) {
+      if (!localStream) return;
+      const tracks = kind === "audio" ? localStream.getAudioTracks() : localStream.getVideoTracks();
+      const enable = !tracks[0] || !tracks[0].enabled;
+      tracks.forEach((t) => (t.enabled = enable));
+      btn.classList.toggle("off", !enable);
+      btn.setAttribute("aria-pressed", String(!enable));
+      btn.setAttribute("aria-label", enable ? onLabel : offLabel);
+    }
+
+    $("voiceBtn").addEventListener("click", () => startCall(false));
+    $("videoBtn").addEventListener("click", () => startCall(true));
+    $("acceptBtn").addEventListener("click", acceptCall);
+    $("declineBtn").addEventListener("click", declineCall);
+    $("endBtn").addEventListener("click", () => endCall(true));
+    $("muteBtn").addEventListener("click", (e) => toggleTracks("audio", e.currentTarget, "Mute microphone", "Unmute microphone"));
+    $("camBtn").addEventListener("click", (e) => toggleTracks("video", e.currentTarget, "Turn camera off", "Turn camera on"));
+
+    $("inviteBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        addNote("Invite link copied. Send it to the person you want to chat with.");
+      } catch (e) {
+        addNote("Copy this invite link: " + location.href);
+      }
+    });
+
+    connect();
+  </script>
+</body>
+</html>
